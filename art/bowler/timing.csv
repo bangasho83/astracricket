@@ -1,0 +1,13 @@
+pose,row,column,game_frame,ms_from_release,phase
+1,1,1,9,-1296,Run-up right support
+2,1,2,21,-1104,Run-up left support
+3,1,3,47,-688,Acceleration
+4,1,4,59,-496,Gather
+5,2,1,68,-352,Bound
+6,2,2,74,-256,Back-foot landing
+7,2,3,80,-160,Delivery stride
+8,2,4,85,-80,Front-foot plant
+9,3,1,88,-32,Arm rotation
+10,3,2,90,0,Release to live ball
+11,3,3,97,112,Follow-through
+12,3,4,124,544,Recovery
