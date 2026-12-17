@@ -47,15 +47,27 @@ navigator.canShare=data=>data.files[0]===cardFile
 const make=document.createElement
 document.createElement=name=>name==='a'?{click(){downloaded=this.href}}:make(name)
 navigator.share=async data=>{payload=data}
-touch(183,400);canvas.onclick();await Promise.resolve()
+const pressShare=y=>{touch(183,y);canvas.onclick()}
+pressShare(400);assert(shareMenu);assert.equal(payload,undefined)
+frame(start+5100);snap('Share-options')
+pressShare(160);await Promise.resolve()
+assert.deepEqual(Object.keys(payload),['files'])
+assert.equal(payload.files[0],cardFile);assert(!shareMenu)
+pressShare(400);pressShare(209);await Promise.resolve()
 assert.equal(payload.files[0],cardFile)
 assert.equal(payload.url,'https://astracricket.com/')
 assert(payload.text.includes("26/1"))
 navigator.clipboard={writeText:async data=>{copied=data}}
 navigator.share=async()=>{throw {name:'AbortError'}}
-await shareResult();assert.equal(copied,undefined)
+pressShare(400);pressShare(160);await Promise.resolve()
+assert(shareMenu);assert.equal(copied,undefined);assert.equal(downloaded,undefined)
+pressShare(302);assert(!shareMenu)
+pressShare(400);pressShare(250)
+assert(downloaded.startsWith('data:image/png'));assert.equal(copied,undefined)
+downloaded=undefined
 delete navigator.share
-await shareResult();assert(copied.includes(payload.url));assert(downloaded.startsWith('data:image/png'))
+await shareResult('photo');assert(downloaded.startsWith('data:image/png'));assert.equal(copied,undefined)
+await shareResult('message');assert(copied.includes(payload.url));assert(downloaded.startsWith('data:image/png'))
 touch(40,350);assert.equal(phase,'end')
 touch(120,400);assert.equal(phase,'play');assert.equal(runs+balls+outs+history.length,0)
 assert.equal(strokes.length,0);assert.equal(cardFile,null)

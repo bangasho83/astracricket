@@ -35,7 +35,7 @@ gtag('js', new Date());
 </head>
 <body>
 <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-P3G6BDKJ" height="0" width="0" style="display:none;visibility:hidden" title="Google Tag Manager"></iframe></noscript>
-<canvas width="720" height="1296" aria-label="Cut Shot cricket. Tap to start, then tap a shot when TAP NOW appears. Q, W, E for off drive, straight, leg drive. A and D for off and leg cuts. Press S to share a result."></canvas>
+<canvas width="720" height="1296" aria-label="Cut Shot cricket. Tap to start, then tap a shot when TAP NOW appears. Q, W, E for off drive, straight, leg drive. A and D for off and leg cuts. Press S to share a result, then 1 for a photo, 2 for a message or 3 to save."></canvas>
 <script>
 const canvas=document.querySelector('canvas'),c=canvas.getContext('2d'),nav='#101e39',gold='#ffda48',white='#fff8df',blue='#2057c7'
 c.scale(3,3)
@@ -751,7 +751,7 @@ function resumeMatch(){
 const strokes=[]
 const keys=[['1','#fffdf2'],['2–3','#74dbff'],['4','#ffda41'],['6','#ff515b']]
 const home='https://astracricket.com/'
-let shareArmed=false,copyUntil=0,sharing=false,cardFile=null,cardCanvas=null
+let shareMenu=false,shareArmed=null,copyUntil=0,sharing=false,cardFile=null,cardCanvas=null
 function drawWheel(g,x,y,r,progress=1){
  g.save();g.translate(x,y);g.scale(r/100,r/100)
  function circle(x,y,r,color){
@@ -866,18 +866,27 @@ function prepareCard(){
  },'image/png')
 }
 function canShareResult(){return phase==='end'&&!settings&&!paused}
-async function shareResult(){
+// The OS chooses a destination after we supply the data. Facebook may discard
+// the photo when a URL is present, so keep its payload strictly files-only.
+const shareChoices=[
+ ['photo','Photo only','Facebook, Instagram'],
+ ['message','Photo + link','WhatsApp, Messages'],
+ ['save','Save image','Download the wagon wheel']
+]
+async function shareResult(mode){
  if(!canShareResult()||sharing)return
  const match=history,n=window.navigator
  const text='I scored '+runs+'/'+outs+' in '+balls+' balls on Astra Cricket. Can you chase '+target+' in 12 balls?'
  const payload={title:'Astra Cricket',text,url:home}
  sharing=true
  try{
-  if(cardFile&&n.share&&n.canShare){
+  if(mode!=='save'&&cardFile&&n.share&&n.canShare){
    const files=[cardFile]
    try{
     if(n.canShare({files})){
-     await n.share(n.canShare({...payload,files})?{...payload,files}:{files})
+     const withLink=mode==='message'&&n.canShare({...payload,files})
+     await n.share(withLink?{...payload,files}:{files})
+     if(match===history)shareMenu=false
      return
     }
    }catch(e){if(e.name==='AbortError')return}
@@ -886,13 +895,31 @@ async function shareResult(){
   const link=document.createElement('a')
   link.href=cardCanvas.toDataURL('image/png')
   link.download='Astra-Cricket.png';link.click()
+  shareMenu=false
+  if(mode!=='message')return
   try{await n.clipboard.writeText(text+' '+home);if(match===history)copyUntil=performance.now()+2400}
   catch{window.prompt('Copy your score and the game link',text+' '+home)}
  }finally{sharing=false}
 }
 function action(e){
- shareArmed=false
- if(e.code==='KeyS'&&!e.repeat&&canShareResult()){e.preventDefault();shareResult();return}
+ shareArmed=null
+ if(shareMenu){
+  e.preventDefault()
+  if(sharing||e.repeat)return
+  if(e.type==='keydown'){
+   if(e.code==='Escape')shareMenu=false
+   const choice=shareChoices[Number(e.key)-1]
+   if(choice)shareResult(choice[0])
+   return
+  }
+  const rect=canvas.getBoundingClientRect()
+  const x=(e.clientX-rect.left)*240/rect.width,y=(e.clientY-rect.top)*432/rect.height
+  if(x<16||x>224||y<106||y>=287){shareMenu=false;return}
+  const offset=y-144
+  if(x>=26&&x<=214&&offset>=0&&offset%47<42)shareArmed=shareChoices[Math.floor(offset/47)]?.[0]
+  return
+ }
+ if(e.code==='KeyS'&&!e.repeat&&canShareResult()){e.preventDefault();shareMenu=true;return}
  if(!loaded)return
  let choice,x=-1,y=-1
  if(e.type==='keydown'){
@@ -929,7 +956,7 @@ function action(e){
  if(!active){
   if(phase==='end'&&!space){
    if(y<383||y>419||x<18||x>222)return
-   if(canShareResult()&&x>140){shareArmed=x>=146;return}
+   if(canShareResult()&&x>140){shareArmed=x>=146?'open':null;return}
   }
   strokes.length=0;cardFile=null;cardCanvas=null;copyUntil=0
   history=[];deck=[...over(false),...over(true)];runs=balls=outs=0;deliver();syncSound(true);return
@@ -942,8 +969,14 @@ function action(e){
 }
 if(window.requestIdleCallback)window.requestIdleCallback(()=>{if(!audio)kitData=makeKit()})
 // Mobile share sheets require the click gesture, not the initial touch.
-canvas.onclick=()=>{if(shareArmed){shareArmed=false;shareResult()}}
-canvas.onpointercancel=()=>{shareArmed=false}
+canvas.onclick=()=>{
+ const mode=shareArmed
+ shareArmed=null
+ if(!mode||!canShareResult())return
+ if(mode==='open')shareMenu=true
+ else if(shareMenu)shareResult(mode)
+}
+canvas.onpointercancel=()=>{shareArmed=null}
 canvas.onpointerdown=action;onkeydown=action
 document.onvisibilitychange=()=>{if(document.hidden&&!paused&&['play','follow','result'].includes(phase))paused=performance.now();syncSound()}
 // Project the existing flight onto the new stance. Leave the release,
@@ -1249,7 +1282,19 @@ function panel(x,y,w,h,k,r=2.5){
   type(s.name,cx,s.y+28,10,color,'center',900)
  }
  }
- if(settings||paused){
+ if(shareMenu){
+  box(0,0,240,432,'#031624bd')
+  panel(16,106,208,217,'#05272b',6)
+  type('SHARE RESULT',120,131,14,gold,'center')
+  shareChoices.forEach(([,name,hint],i)=>{
+   const y=144+i*47
+   panel(26,y,188,42,i===0?gold:'#245753',4)
+   type(name,38,y+17,11.5,i===0?nav:white)
+   type(hint,38,y+32,8.5,i===0?nav:white,'left',500)
+   type('›',200,y+26,16,i===0?nav:gold,'center')
+  })
+  type('CANCEL',120,309,10,white,'center')
+ }else if(settings||paused){
   box(0,0,240,432,'#03162499')
   if(settings){
    panel(20,106,200,200,'#05272b',6)
