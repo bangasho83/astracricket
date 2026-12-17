@@ -8,7 +8,7 @@ def load(i):
  f=Path(sys.argv[1])/f'{i}.wav'
  x=np.frombuffer(subprocess.check_output(['ffmpeg','-loglevel','error','-i',str(f),'-ar',str(rate),'-ac','1','-f','f32le','-']),'<f4')
  return sosfilt(butter(2,145,'high',fs=rate,output='sos'),x)
-joy,stadium,yell,victory,claps=map(load,[3022,2111,2110,462,354])
+joy,disappointment,yell,victory,claps=map(load,[3022,463,2110,462,354])
 def layer(src,offset,length,cutoff=3800,speed=1):
  x=resample_poly(src[samples(offset):],100,round(100*speed))[:samples(length)]
  assert len(x)==samples(length)
@@ -30,20 +30,11 @@ save('stands',x[:-n],.006)
 save('applause',layer(claps,.34,1.6,3600),.026,.12,.98)
 save('four',layer(yell,.23,2.65,2600,.88)*.64+layer(victory,.41,2.65,3200,.92)*.48,.072,.12,1.65)
 save('six',layer(victory,.45,3.3,3500,.96)*.79+layer(joy,7.58,3.3,2900)*.56,.095,.16,2.15)
-save('wicket',layer(stadium,0,2.48,2400,.86)*.66+layer(claps,.23,2.48)*.34,.068,.18,1.45)
+# Mixkit 463, Crowd disappointment long boo. Keep the first swell, without claps.
+groan=layer(disappointment,2.23,1.55,2900,.96)
+save('wicket',groan,.091,.09,1.06)
 p=Path('index.html')
 s=p.read_text()
-a=s.index(' // Stadium recordings');b=s.index(' return kit',a)
-p.write_text(s[:a]+''' // Stadium recordings mixed for Cut Shot, Mixkit Sound Effects Free License.
- // mixkit.co/free-sound-effects/crowd/ 3022, 2111, 2110, 462 and 354.
- const stadium='''+json.dumps(clips)+'''
- for(const [key,encoded] of Object.entries(stadium)){
-  const bytes=atob(encoded),data=new Float32Array(bytes.length*2)
-  for(let i=0;i<bytes.length;i++){
-   const value=bytes.charCodeAt(i)<<24>>24
-   data[2*i]=Math.sign(value)*Math.expm1(Math.abs(value)*Math.log(256)/127)/255
-  }
-  for(let j=1;j<data.length;j+=2)data[j]=(data[j-1]+(data[j+1]??data[0]))*.5
-  kit[key]=data
- }
-'''+s[b:])
+a=s.index(' const stadium=')+len(' const stadium=')
+b=s.index('\n',a)
+p.write_text(s[:a]+json.dumps(clips)+s[b:])
