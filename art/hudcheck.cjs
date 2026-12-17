@@ -5,7 +5,7 @@ const game=createCanvas(720,1296)
 game.getBoundingClientRect=()=>({width:390,height:702,left:0,top:71})
 const document={querySelector:()=>game,createElement:()=>createCanvas(1,1)}
 const run=new Function('Image','document','requestAnimationFrame','window','assert','fs','performance',page+`
-return spritesReady.then(()=>{
+return spritesReady.then(async()=>{
 assert(loaded)
 const touch=(x,y)=>action({type:'pointerdown',clientX:x*390/240,clientY:71+y*702/432,preventDefault(){}})
 const snap=name=>{if(process.env.HUD_DIR)fs.writeFileSync(process.env.HUD_DIR+'/'+name+'.png',canvas.toBuffer('image/png'))}
@@ -40,6 +40,17 @@ runs=20;outs=1;balls=11
 play={points:6,out:false,label:'SIX'};settle();next()
 assert.equal(scoreLine(),'Won on the last ball');assert.equal(phase,'end')
 frame(start+5000);snap('Win')
+const navigator=window.navigator={}
+let payload,copied
+navigator.share=async data=>{payload=data}
+touch(183,400);canvas.onclick();await Promise.resolve()
+assert.equal(payload.url,'https://astracricket.com/')
+assert(payload.text.includes("26/1"))
+navigator.clipboard={writeText:async data=>{copied=data}}
+navigator.share=async()=>{throw {name:'AbortError'}}
+await shareWin();assert.equal(copied,undefined)
+delete navigator.share
+await shareWin();assert(copied.includes(payload.url))
 touch(40,350);assert.equal(phase,'end')
 touch(120,400);assert.equal(phase,'play');assert.equal(runs+balls+outs+history.length,0)
 resultView(13,6,2,'W','Wicket');next();frame(stamp+1500);snap('All-out')

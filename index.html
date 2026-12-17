@@ -35,7 +35,7 @@ gtag('js', new Date());
 </head>
 <body>
 <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-P3G6BDKJ" height="0" width="0" style="display:none;visibility:hidden" title="Google Tag Manager"></iframe></noscript>
-<canvas width="720" height="1296" aria-label="Cut Shot cricket. Tap to start, then tap a shot when TAP NOW appears. Q, W, E for off drive, straight, leg drive. A and D for off and leg cuts."></canvas>
+<canvas width="720" height="1296" aria-label="Cut Shot cricket. Tap to start, then tap a shot when TAP NOW appears. Q, W, E for off drive, straight, leg drive. A and D for off and leg cuts. Press S to share a win."></canvas>
 <script>
 const canvas=document.querySelector('canvas'),c=canvas.getContext('2d'),nav='#101e39',gold='#ffda48',white='#fff8df',blue='#2057c7'
 c.scale(3,3)
@@ -176,8 +176,8 @@ function poly(k,...p){
  c.closePath();c.fillStyle=k;c.fill()
 }
 
-function ball(x,y,r){
- c.save();c.translate(x,y);c.rotate(now*.019)
+function ball(x,y,r,rotation=now*.019){
+ c.save();c.translate(x,y);c.rotate(rotation)
  oval(0,0,r+.45,r+.45,'#63081d');oval(0,0,r,r,'#d30723')
  oval(-.13*r,0,.75*r,.84*r,'#fb2d2e')
  for(let d of [-1,1])line(-r*.85,d*.11*r,r*.85,d*.11*r,.32,'#ffe7c0')
@@ -501,9 +501,25 @@ function makeKit(){
   for(let j=1;j<data.length;j+=2)data[j]=(data[j-1]+(data[j+1]??data[0]))*.5
   kit[key]=data
  }
+ // A short rising wood-and-brass cadence with a fading stadium response.
+ sample('victory',1.68,(ring)=>{
+  for(const [at,f] of [[0,392],[.145,493.88],[.29,587.33],[.48,783.99]]){
+   ring(at,f,.18,.16)
+   ring(at,2*f,.045,.08)
+   ring(at,f/2,.12,.21)
+  }
+  ring(.48,392*.75,.09,.29)
+ })
+ for(let i=0;i<kit.victory.length;i++){
+  const t=i/fxRate
+  kit.victory[i]+=(kit.applause[i]||0)*.55*Math.min(1,t*6,(1.68-t)*2)
+ }
+ sample('dismissal',.48,ring=>{
+  ring(0,294,.23,.07,.1);ring(.085,196,.24,.105,.08)
+ })
  return kit
 }
-let bus,bank,stands,kitData,stepIndex=0
+let victorySource,bus,bank,stands,kitData,stepIndex=0
 // Ground-contact times from pacer(), allowing 30 ms for the shoe's approach.
 // Let the last audible stride fall away before the bounce and bat contact.
 const cueSheet=[[-1358,.68],[-1136,.59],[-914,.65],[-692,.57],[-248,.76],[-96,1],[292,.29]]
@@ -515,7 +531,19 @@ function cue(name,volume=1,speed=1,delay=0){
  src.start(audio.currentTime+delay)
  return src
 }
+function victorySound(){
+ if(!sound||!bank||document.hidden||paused||settings)return
+ const src=audio.createBufferSource(),gain=audio.createGain()
+ src.buffer=bank.victory;gain.gain.value=.54
+ src.connect(gain);gain.connect(audio.destination)
+ victorySource=src
+ src.onended=()=>{if(victorySource===src)victorySource=null}
+ src.start(audio.currentTime)
+}
 function syncSound(unlock=false){
+ if(victorySource&&(phase!=='end'||!sound||settings||document.hidden)){
+  victorySource.stop();victorySource=null
+ }
  try{
   const Context=window.AudioContext||window.webkitAudioContext
   const enabled=sound&&!paused&&!document.hidden&&phase!=='end'&&phase!=='ready'
@@ -687,7 +715,7 @@ function settle(){
  points=play.points;balls++;runs+=points;if(play.out)outs++
  history.push(play.out?'W':String(points));phase='result';result=play.label
  // Let the ball or stumps speak first. Keep routine singles quiet.
- if(play.out)cue('wicket',1,1,.13)
+ if(play.out){cue('dismissal',.68);cue('wicket',1,1,.13)}
  else if(points===6)cue('six',1,1,.045)
  else if(points===4)cue('four',1,1,.07)
  else if(points>=2)cue('applause',.8)
@@ -695,7 +723,11 @@ function settle(){
 }
 function finished(){return balls>=12||outs===3||runs>=target}
 function next(){
- if(finished()){phase='end';stamp=now;syncSound()}
+ if(finished()){
+  if(phase==='end')return
+  phase='end';stamp=now;syncSound()
+  if(runs>=target)victorySound()
+ }
  else deliver()
 }
 
@@ -714,7 +746,27 @@ function resumeMatch(){
  }
  syncSound(true)
 }
+let shareArmed=false,copyUntil=0,sharing=false
+const home='https://astracricket.com/'
+function canShareWin(){return phase==='end'&&runs>=target&&!settings&&!paused}
+async function shareWin(){
+ if(!canShareWin()||sharing)return
+ const match=history
+ const text='I chased '+target+' in '+balls+' balls on Astra Cricket and finished '+runs+'/'+outs+'. Can you beat my score?'
+ sharing=true
+ try{
+  if(window.navigator.share){
+   try{await window.navigator.share({title:'Astra Cricket',text,url:home});return}
+   catch(error){if(error.name==='AbortError')return}
+  }
+  if(match!==history||!canShareWin())return
+  try{await window.navigator.clipboard.writeText(text+' '+home);if(match===history)copyUntil=performance.now()+2400}
+  catch{window.prompt('Copy your score and the game link',text+' '+home)}
+ }finally{sharing=false}
+}
 function action(e){
+ shareArmed=false
+ if(e.code==='KeyS'&&!e.repeat&&canShareWin()){e.preventDefault();shareWin();return}
  if(!loaded)return
  let choice,x=-1,y=-1
  if(e.type==='keydown'){
@@ -748,7 +800,11 @@ function action(e){
   syncSound();return
  }
  if(!active){
-  if(phase==='end'&&!space&&!(x>=22&&x<=218&&y>=383&&y<=419))return
+  if(phase==='end'&&!space){
+   if(y<383||y>419||x<18||x>222)return
+   if(canShareWin()&&x>140){shareArmed=x>=146;return}
+  }
+  copyUntil=0
   history=[];deck=[...over(false),...over(true)];runs=balls=outs=0;deliver();syncSound(true);return
  }
  if(phase==='result'&&now-stamp>240){next();return}
@@ -758,6 +814,9 @@ function action(e){
  }
 }
 if(window.requestIdleCallback)window.requestIdleCallback(()=>{if(!audio)kitData=makeKit()})
+// Mobile share sheets require the click gesture, not the initial touch.
+canvas.onclick=()=>{if(shareArmed){shareArmed=false;shareWin()}}
+canvas.onpointercancel=()=>{shareArmed=false}
 canvas.onpointerdown=action;onkeydown=action
 document.onvisibilitychange=()=>{if(document.hidden&&!paused&&['play','follow','result'].includes(phase))paused=performance.now();syncSound()}
 // Project the existing flight onto the new stance. Leave the release,
@@ -912,6 +971,30 @@ function outfield(age){
  ball(X(q.x),Y(q.y)-q.z*1.65,3.18)
 }
 
+function trophy(age){
+ const rise=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?1:smooth(0,420,age)
+ c.save();c.translate(120,193+7*(1-rise));c.scale(.84+.16*rise,.84+.16*rise)
+ const metal=grad(-14,0,14,0,'#be731b','#ffdc55','#fff7b7','#ed9b16','#ffeb81')
+ for(const sign of [-1,1]){
+  c.save();c.scale(sign,1)
+  c.rotate(1.05);c.scale(1.16,1.37)
+  box(-1,-38,2,24,'#ebc393');box(-1.4,-38,2.8,13,'#a83435')
+  poly('#855329',-3,-21,3,-21,5,27,3,31,-4,31,-5,27)
+  poly('#ffdf9b',0,-23,4,-18,4,28,-4,28,-4,-18)
+  box(-4,12,8,4,'#c54332')
+  c.restore()
+ }
+ oval(0,0,26,26,gold);oval(0,0,24.6,24.6,'#08252c')
+ for(const sign of [-1,1]){
+  c.save();c.scale(sign,1)
+  c.strokeStyle=gold;c.lineWidth=2.3;c.beginPath();c.moveTo(9,-10);c.lineTo(16,-10);c.quadraticCurveTo(16,1,6,1);c.stroke();c.restore()
+ }
+ box(-2,2,4,10,gold);box(-8,11,16,3,metal);box(-10,14,20,3,'#bd782a')
+ c.fillStyle=metal;c.fill(new Path2D('M-12 -13 H12 Q11 6 0 6 Q-11 6 -12 -13'))
+ box(-13,-14,26,2,'#fff3ad')
+ ball(0,-5,4.6,-.55)
+ c.restore()
+}
 function drawHUD(paused,idle,end,t,hot){
 function type(t,x,y,size,k=white,align='left',weight=800){
  c.font=weight+' '+size+'px Arial,sans-serif';c.textAlign=align;c.fillStyle=k;c.fillText(t,x,y)
@@ -948,26 +1031,53 @@ function panel(x,y,w,h,k,r=2.5){
   box(216,top+11.5,3,12,white);box(222,top+11.5,3,12,white)
  }
  if(end){
-  panel(8,242,224,183,'#05272bfc',6)
-  type(won?'YOU WIN':'YOU LOSE',120,272,22,won?gold:'#ff9188','center')
-  type(scoreLine(),120,290,11,white,'center')
-  line(22,302,218,302,.6,'#ffffff40')
-  type(score,120,327,20,white,'center')
-  type(overs+' OV   •   TARGET '+target,120,341,8.5,gold,'center')
+  if(won){
+   box(0,80,240,352,'#03182055')
+   panel(8,205,224,220,gold,7)
+   panel(9,206,222,218,grad(0,206,0,424,'#114944','#05272b','#061d26'),6)
+   trophy(now-stamp)
+   const title=balls<=6?'ONE-OVER CHASE':outs===0?'UNBEATEN CHASE':'CHASE COMPLETE'
+   line(28,232,63,232,.7,gold);line(177,232,212,232,.7,gold)
+   type(title,120,235,9,gold,'center')
+   type('YOU WIN',120,264,26,white,'center')
+  }else{
+   panel(8,242,224,183,'#05272bfc',6)
+   type('YOU LOSE',120,272,22,'#ff9188','center')
+  }
+  type(scoreLine(),120,won?282:290,11,won?gold:white,'center')
+  line(22,won?294:302,218,won?294:302,.6,'#ffffff40')
+  type(score,120,325,won?25:20,white,'center')
+  type(overs+' OV   •   TARGET '+target,120,340,8.5,gold,'center')
   const stats=[balls,history.filter(v=>v==='4').length,history.filter(v=>v==='6').length]
   stats.forEach((v,i)=>{
    const x=53+67*i
    type(String(v),x,360,13,white,'center')
    type(['BALLS','FOURS','SIXES'][i],x,372,8,white,'center')
   })
-  panel(22,383,196,36,gold,4);type('PLAY AGAIN',120,405,13,nav,'center')
+  panel(18,383,won?122:204,36,gold,4);type('PLAY AGAIN',won?79:120,405,13,nav,'center')
+  if(won){
+   panel(146,383,76,36,'#28746a',4)
+   if(now<copyUntil)type('COPIED',184,405,10,white,'center')
+   else{
+    for(const y of [395,407]){line(157,401,166,y,1.6,white);oval(166,y,2.2,2.2,white)}
+    oval(157,401,2.2,2.2,white);type('SHARE',194,405,11,white,'center')
+   }
+  }
  }else if(idle){
   panel(8,258,224,64,'#05272bf7',5)
   type('CHASE '+target+' RUNS',120,281,17,gold,'center')
   type('12 BALLS   •   3 WICKETS',120,298,10,white,'center')
   type(guide?'Tap the marked shot on TAP NOW':'Cut short balls. Drive full balls.',120,313,8.5,white,'center')
  }else{
-  if(phase==='result'&&points>=4){
+  if(phase==='result'&&play.out){
+   const y=play.miss?224:play.path[play.path.length-1].y>45?80:238
+   panel(50,y,140,39,'#07152dfc',4)
+   panel(50,y,87,39,'#ae2838',4)
+   for(let i=0;i<3;i++)box(59+4*i,y+13,2,18,white)
+   line(57,y+10,62,y+7,1.7,gold);line(65,y+8,71,y+11,1.7,gold)
+   type('WICKET',102,y+24,13,white,'center')
+   type(play.label,163,y+23,9,white,'center')
+  }else if(phase==='result'&&points>=4){
     c.save();if(play.path[play.path.length-1].y>45)c.translate(0,-173)
     panel(64,244,112,29,'#07152d',4)
     sponsor(points===6?3:1,89,258.5,35,24)
