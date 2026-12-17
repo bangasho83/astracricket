@@ -46,37 +46,63 @@ function oval(x,y,w,h,k){c.fillStyle=k;c.beginPath();c.ellipse(x,y,w,h,0,0,7);c.
 let seed=81
 function rand(){return (seed=seed*16807%2147483647)/2147483647}
 const farCrease=161,nearCrease=280
-function badge(i,x,y,w,h,ink=false){
- const [name,bg,fg,accent]=[
- ['VOLTARA','#191454','#ffffff','#d0ff38'],
- ['TIDORA','#0064ca','#ffffff','#69faff'],
- ['KIXORA','#fe4c29','#ffffff','#fff0af']][i]
- c.save();c.translate(x,y);c.scale(w/50,h/12)
- if(!ink)box(-25,-6,50,12,bg)
- const a=ink?'#fffde7':accent
- if(i===0)poly(a,-22,0,-18,-4.5,-13,-4.5,-17,-.8,-14,-.8,-21,5,-19,.2)
- if(i===1)for(let j of [-2,1])poly(a,-23,j+2,-19,j-1,-14,j-1,-18,j+2)
- if(i===2)for(let j of [-22,-18])poly(a,j,-3.5,j+3,-3.5,j+5,0,j+1,3.5,j-2,3.5,j+2,0)
- c.font='italic 900 8px DejaVu Sans, sans-serif';c.textAlign='left';c.fillStyle=fg
- c.scale(35/c.measureText(name).width,1);c.fillText(name,-12/(35/c.measureText(name).width),3)
+// Sponsor artwork uses local vector coordinates so it scales with the camera.
+function sponsor(id,x,y,w,h){
+ const sizes=[[202,60],[236,163],[544,179],[224,224]]
+ const [W,H]=sizes[id],s=Math.min(w/W,h/H)
+ c.save();c.translate(x,y);c.scale(s,s);c.translate(-W/2,-H/2)
+ const path=(d,color='#fff')=>{c.fillStyle=color;c.fill(new Path2D(d),'evenodd')}
+ const pill=(x,y,w,h,r,color)=>{c.fillStyle=color;c.beginPath();c.roundRect(x,y,w,h,r);c.fill()}
+ const foil=()=>grad(0,0,W,H,'#c5831d','#fff5a4','#c7832c','#fff9b8','#c58423')
+ if(id===0){ // Tapal
+  pill(0,0,202,60,13,'#ed1524')
+  path('M8 26L11 11H47L44 26Q43 16 34 16V44L36 49H15L21 44V16Q13 16 8 26 M52 11H72L69 15 83 44 85 49H64Q67 42 52 35L48 44 52 49H35L41 44 55 16Z M54 30L59 20 65 34Z M83 11H111Q134 13 119 25L99 34V44L105 49H88L87 44V16Z M99 16V28Q123 16 99 16 M124 11H145L142 15 155 44 157 49H138Q139 42 125 35L121 44 125 49H108L114 44 128 16Z M127 30L132 20 138 34Z M156 11H178L173 16V44Q186 46 195 32L192 49H160L161 44V16Z')
+ }else if(id===1){ // Taza
+  oval(118,81.5,118,81.5,foil())
+  const red=c.createRadialGradient(118,80,1,118,80,108);red.addColorStop(0,'#e22a1c');red.addColorStop(1,'#690614')
+  oval(118,81.5,111,75,red)
+  path('M116 16Q125 25 120 31L132 27 125 42H107L100 27 112 31Q108 25 116 16 M70 47Q73 33 97 47 77 42 70 47 M162 47Q159 33 135 47 155 42 162 47 M91 33Q116 61 141 33Q118 68 91 33',foil())
+  const word='M31 61H81L74 73 67 65H64V106L69 110H43L48 106V65H45L39 73Z M67 110L92 58 117 110H100L85 79 71 110Z M84 93H94L94 98H82Z M106 60H159L134 105H149L159 94 154 110H112L137 65H119L112 75Z M153 110L178 58 205 110H186L171 79 158 110Z M168 93H180L180 98H166Z'
+  c.strokeStyle='#671411';c.lineWidth=5;c.stroke(new Path2D(word));path(word,'#fffbe4')
+ }else if(id===2){ // Hemani
+  pill(0,0,544,179,90,foil());pill(31,16,482,147,74,'#251f22')
+  c.save();c.clip();path('M25 145Q130 80 509 18H25Z','#88898d');c.restore()
+  c.font='bold 88px Georgia, "Times New Roman", serif';c.fillStyle='#fff'
+  c.translate(60,119);c.scale(424/c.measureText('HEMANI').width,1);c.textAlign='left';c.textBaseline='alphabetic';c.fillText('HEMANI',0,0)
+ }else{ // Cola One
+  oval(112,112,111,111,'#f3142b')
+  c.lineJoin='round';c.lineCap='round'
+  function pen(d,color,width){c.strokeStyle=color;c.lineWidth=width;c.stroke(new Path2D(d))}
+  pen('M61 78C80 48 47 58 30 94S21 168 54 131L83 93C75 84 58 130 73 122S92 86 83 93Q96 111 119 50C112 43 82 131 99 112L122 77C112 65 93 133 124 77L118 98Q116 108 135 83','#fff',6)
+  pen('M84 136C51 149 98 87 117 101C150 131 70 208 83 150Q87 123 99 115 M132 146L146 109 138 132Q171 76 155 119T182 112C194 92 168 105 171 123Q175 135 197 101','#00c8fa',7)
+ }
  c.restore()
 }
 function groundAds(){
- for(let i=0;i<5;i++)badge([0,1,2,1,0][i],24+48*i,28.5,47.6,11)
- for(let side of [-1,1]){
- c.save();c.translate(120+side*84,183);c.transform(1,0,side*.25,1,0,0)
- c.globalAlpha=.84;badge(side===-1?0:1,0,0,55,15,true)
- c.restore()}
+ box(0,21,240,14,'#13241f')
+ for(let i=0;i<5;i++){
+  const x=48*i
+  box(x,21,47.7,13.4,i%2?'#161418':'#ed1524')
+  sponsor(i%2?2:0,x+24,27.7,44,i%2?12:13.3)
+ }
+ c.save();c.globalAlpha=.89
+ for(const side of [-1,1]){
+  c.save();c.translate(120+side*85,174);c.transform(1,0,side*.18,.79,0,0)
+  sponsor(side<0?1:3,0,0,46,35)
+  c.restore()
+ }
+ c.restore()
 }
 function aerialAds(){
  for(let i=0;i<20;i++){
- let a=i*Math.PI/10
- c.save();c.translate(120+114*Math.sin(a),166-118*Math.cos(a));c.rotate(a+(Math.cos(a)<0?Math.PI:0))
- badge([0,1,2,1][i%4],0,0,34,8);c.restore()
+  const a=i*Math.PI/10
+  c.save();c.translate(120+114*Math.sin(a),166-118*Math.cos(a));c.rotate(a+(Math.cos(a)<0?Math.PI:0))
+  box(-17,-4,34,8,i%2?'#100e11':'#ed1524')
+  sponsor(i%2?2:0,0,0,31,8)
+  c.restore()
  }
- c.save();c.globalAlpha=.64;badge(0,120,111,40,10,true);badge(1,120,222,40,10,true);c.restore()
+ c.save();c.globalAlpha=.79;sponsor(1,120,117,31,21);sponsor(3,120,215,22,22);c.restore()
 }
-
 function stadium(){
  box(0,0,240,432,grad(0,0,0,432,'#699840','#8db54e','#75a545','#477f3b'))
  for(let j=-5;j<=5;j+=2)poly('#204d2545',120+j*28,0,120+(j+1)*28,0,120+(j+1)*84,432,120+j*84,432)
@@ -873,7 +899,7 @@ function panel(x,y,w,h,k,r=2.5){
  panel(165,top,69,35,'#09262cf5')
  type(live?delivery.name:'2 OVERS',199,top+14,9,white,'center')
  if(!live)type('3 WICKETS',199,top+27,8,gold,'center')
- if(live){badge(2,179.5,top+24,26,8);type(delivery.speed+' km/h',213,top+27,7.7,gold,'center')}
+ if(live){sponsor(2,180.5,top+24,25,9);type(delivery.speed+' km/h',213,top+27,7.7,gold,'center')}
  panel(80,top,80,18,'#09262cf5')
  type(guide?'GUIDE ON':'GUIDE OFF',120,top+12,8.2,guide?gold:white,'center')
  panel(80,top+20,38,15,'#09262cf5');panel(120,top+20,40,15,'#09262cf5')
@@ -887,9 +913,9 @@ function panel(x,y,w,h,k,r=2.5){
  }else{
   if(phase==='result'&&points>=4){
     c.save();if(play.path[play.path.length-1].y>45)c.translate(0,-173)
-    panel(61,248,118,23,'#191454',3)
-    badge(0,91,259.5,52,14)
-    type(points===6?'SIX!':'FOUR!',146,265,15,'#d0ff38','center')
+    panel(64,244,112,29,'#07152d',4)
+    sponsor(points===6?3:1,89,258.5,35,24)
+    type(points===6?'SIX!':'FOUR!',141,264,15,'#fff6de','center')
     c.restore()
   }
   panel(6,294,228,27,'#06282efa')
