@@ -37,23 +37,30 @@ assert.equal(scoreLine(),'FINAL BALL  •  4 TO WIN')
 next();frame(start+runup+90);snap('Final-ball')
 history=['4','2','1','W','0','1','6','1','1','4','0']
 runs=20;outs=1;balls=11
-play={points:6,out:false,label:'SIX'};settle();next()
+play={points:6,out:false,label:'SIX',path:[{x:0,y:74}]};settle();next()
 assert.equal(scoreLine(),'Won on the last ball');assert.equal(phase,'end')
 frame(start+5000);snap('Win')
 const navigator=window.navigator={}
-let payload,copied
+let payload,copied,downloaded
+cardFile={name:'Astra-Cricket.png',type:'image/png'}
+navigator.canShare=data=>data.files[0]===cardFile
+const make=document.createElement
+document.createElement=name=>name==='a'?{click(){downloaded=this.href}}:make(name)
 navigator.share=async data=>{payload=data}
 touch(183,400);canvas.onclick();await Promise.resolve()
+assert.equal(payload.files[0],cardFile)
 assert.equal(payload.url,'https://astracricket.com/')
 assert(payload.text.includes("26/1"))
 navigator.clipboard={writeText:async data=>{copied=data}}
 navigator.share=async()=>{throw {name:'AbortError'}}
-await shareWin();assert.equal(copied,undefined)
+await shareResult();assert.equal(copied,undefined)
 delete navigator.share
-await shareWin();assert(copied.includes(payload.url))
+await shareResult();assert(copied.includes(payload.url));assert(downloaded.startsWith('data:image/png'))
 touch(40,350);assert.equal(phase,'end')
 touch(120,400);assert.equal(phase,'play');assert.equal(runs+balls+outs+history.length,0)
+assert.equal(strokes.length,0);assert.equal(cardFile,null)
 resultView(13,6,2,'W','Wicket');next();frame(stamp+1500);snap('All-out')
+assert(canShareResult());assert.equal(strokes.length,0)
 assert.match(scoreLine(),/All out.*11 runs short/)
 resultView(23,11,1,0,'Dot');next();frame(stamp+1500);snap('Loss')
 assert.match(scoreLine(),/1 run short/)

@@ -35,7 +35,7 @@ gtag('js', new Date());
 </head>
 <body>
 <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-P3G6BDKJ" height="0" width="0" style="display:none;visibility:hidden" title="Google Tag Manager"></iframe></noscript>
-<canvas width="720" height="1296" aria-label="Cut Shot cricket. Tap to start, then tap a shot when TAP NOW appears. Q, W, E for off drive, straight, leg drive. A and D for off and leg cuts. Press S to share a win."></canvas>
+<canvas width="720" height="1296" aria-label="Cut Shot cricket. Tap to start, then tap a shot when TAP NOW appears. Q, W, E for off drive, straight, leg drive. A and D for off and leg cuts. Press S to share a result."></canvas>
 <script>
 const canvas=document.querySelector('canvas'),c=canvas.getContext('2d'),nav='#101e39',gold='#ffda48',white='#fff8df',blue='#2057c7'
 c.scale(3,3)
@@ -712,6 +712,10 @@ function impact(hit){
 
 }
 function settle(){
+ if(play.points>0&&!play.out){
+  const last=play.path[play.path.length-1]
+  strokes.push({x:last.x,y:last.y,runs:play.points})
+ }
  points=play.points;balls++;runs+=points;if(play.out)outs++
  history.push(play.out?'W':String(points));phase='result';result=play.label
  // Let the ball or stumps speak first. Keep routine singles quiet.
@@ -727,6 +731,7 @@ function next(){
   if(phase==='end')return
   phase='end';stamp=now;syncSound()
   if(runs>=target)victorySound()
+  prepareCard()
  }
  else deliver()
 }
@@ -746,27 +751,151 @@ function resumeMatch(){
  }
  syncSound(true)
 }
-let shareArmed=false,copyUntil=0,sharing=false
+const strokes=[]
+const keys=[['1','#fffdf2'],['2–3','#74dbff'],['4','#ffda41'],['6','#ff515b']]
 const home='https://astracricket.com/'
-function canShareWin(){return phase==='end'&&runs>=target&&!settings&&!paused}
-async function shareWin(){
- if(!canShareWin()||sharing)return
+let shareArmed=false,copyUntil=0,sharing=false,cardFile=null,cardCanvas=null
+function drawWheel(g,x,y,r,progress=1){
+ g.save();g.translate(x,y);g.scale(r/100,r/100)
+ function circle(x,y,r,color){
+  g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fillStyle=color;g.fill()
+ }
+ function stroke(x,y,u,v,w,color){
+  g.strokeStyle=color;g.lineWidth=w;g.beginPath();g.moveTo(x,y);g.lineTo(u,v);g.stroke()
+ }
+ circle(0,0,107,'#ffffff1c');circle(0,0,103,'#071e25');circle(0,0,101,'#fff1bc')
+ g.save();g.beginPath();g.arc(0,0,100,0,Math.PI*2);g.clip()
+ for(let i=0;i<16;i++){
+  g.fillStyle=i%2?'#357542':'#41874b'
+  g.fillRect(-100,i*12.5-100,200,12.6)
+ }
+ const shade=g.createRadialGradient(0,0,48,0,0,101)
+ shade.addColorStop(0,'#00142000');shade.addColorStop(1,'#00251a77')
+ g.fillStyle=shade;g.fillRect(-101,-101,202,202)
+ g.strokeStyle='#fffde276';g.lineWidth=.8;g.setLineDash([2,3])
+ g.beginPath();g.ellipse(0,0,47,56,0,0,Math.PI*2);g.stroke();g.restore()
+ const crease=-900/65
+ g.fillStyle='#dcba86';g.fillRect(-4,crease-3,8,6-2*crease)
+ for(const sign of [-1,1])stroke(-6,sign*crease,6,sign*crease,.85,'white')
+ g.lineCap='round'
+ const clusters=[]
+ for(let i=0;i<strokes.length;i++){
+  const shot=strokes[i],t=Math.min(1,Math.max(0,progress*strokes.length-i))
+  if(!t)break
+  // The simulation ends at the rope. Extend only the marker for a six.
+  const length=t*(shot.runs===6?1.085:1)
+  const u=shot.x*100/61*length,v=crease+shot.y*100/65*length
+  const color=keys[shot.runs===1?0:shot.runs<4?1:shot.runs===4?2:3][1]
+  stroke(0,crease,u,v,4.2,'#05212da6');stroke(0,crease,u,v,2.35,color)
+  circle(u,v,4,'#08262d');circle(u,v,2.9,color)
+  if(t===1){
+   const near=clusters.find(p=>p.color===color&&Math.hypot(u-p.u,v-p.v)<8)
+   if(near)near.count++
+   else clusters.push({u,v,color,count:1})
+  }
+ }
+ // Annotate repeated destinations without fanning out the actual trajectories.
+ for(const {u,v,color,count} of clusters){
+  if(count===1)continue
+  const x=u*.8,y=v*.8
+  g.fillStyle='#08262d';g.beginPath();g.roundRect(x-13,y-9,26,18,5);g.fill()
+  g.fillStyle=color;g.font='bold 13px Arial,sans-serif';g.textAlign='center'
+  g.fillText('×'+count,x,y+4.5)
+ }
+ if(strokes.length){circle(0,crease,4.6,'#062129');circle(0,crease,3,'#fff8df')}
+ else{
+  g.fillStyle='#05272b';g.fillRect(-68,-11,136,22);g.textAlign='center'
+  g.fillStyle='#fff8df';g.font='bold 11px Arial,sans-serif';g.fillText('NO SCORING SHOTS',0,4)
+ }
+ g.restore()
+}
+function wheelKey(g,x,y,scale){
+ g.save();g.translate(x,y);g.scale(scale,scale)
+ g.font='bold 10px Arial,sans-serif';g.textAlign='left'
+ keys.forEach(([label,color],i)=>{
+  const p=(i-1.5)*40
+  g.fillStyle=color;g.fillRect(p-12,-1,11,2)
+  g.beginPath();g.arc(p-1,0,2.4,0,7);g.fill()
+  g.fillStyle='#fff8df';g.fillText(label,p+5,3.5)
+ })
+ g.restore()
+}
+function matchStats(){return [balls,history.filter(v=>v==='4').length,history.filter(v=>v==='6').length]}
+function renderCard(){
+ const card=document.createElement('canvas');card.width=1080;card.height=1920
+ const g=card.getContext('2d'),won=runs>=target
+ const bg=g.createLinearGradient(0,0,0,1920)
+ bg.addColorStop(0,'#07152d');bg.addColorStop(.43,'#114d47');bg.addColorStop(1,'#051d28')
+ g.fillStyle=bg;g.fillRect(0,0,1080,1920)
+ function label(text,x,y,size,color=white){
+  g.font='bold '+size+'px Arial,sans-serif';g.fillStyle=color;g.textAlign='center';g.fillText(text,x,y,966)
+ }
+ function rule(y){g.fillStyle='#ffffff40';g.fillRect(80,y,920,2)}
+ // The same ringed cricket ball as the site icon.
+ g.save();g.translate(193,102);g.rotate(-.49)
+ g.lineWidth=5;g.strokeStyle='#83c6fa';g.beginPath();g.ellipse(0,0,51,15,0,0,7);g.stroke()
+ g.fillStyle='#ef3340';g.beginPath();g.arc(0,0,35,0,7);g.fill()
+ g.strokeStyle='#07152d';g.setLineDash([6,4])
+ for(const offset of [-6,6]){
+  g.beginPath();g.moveTo(offset-8,-33);g.quadraticCurveTo(offset+13,0,offset-8,33);g.stroke()
+ }
+ g.setLineDash([]);g.beginPath();g.ellipse(0,0,51,15,0,0,Math.PI)
+ g.lineWidth=11;g.stroke();g.strokeStyle=white;g.lineWidth=5;g.stroke();g.restore()
+ label('ASTRA CRICKET',595,125,64,gold)
+ label('WAGON WHEEL',540,203,33)
+ drawWheel(g,540,655,374)
+ wheelKey(g,540,1120,4.7)
+ rule(1186)
+ label(won?'CHASE COMPLETE':'CHASE LOST',540,1275,53,won?gold:'#ff9389')
+ label(runs+'/'+outs,540,1432,158)
+ label(scoreLine(),540,1498,44)
+ matchStats().forEach((v,i)=>{
+  label(v,240+i*300,1601,61,gold)
+  label(['BALLS','FOURS','SIXES'][i],240+i*300,1647,32)
+ })
+ rule(1701)
+ label('Can you chase '+target+' in 12 balls?',540,1780,45)
+ label('astracricket.com',540,1850,51,gold)
+ return card
+}
+// Encode ahead of the next click so native share retains user activation.
+function prepareCard(){
  const match=history
- const text='I chased '+target+' in '+balls+' balls on Astra Cricket and finished '+runs+'/'+outs+'. Can you beat my score?'
+ cardFile=null;cardCanvas=null
+ if(!document.createElement)return
+ cardCanvas=renderCard()
+ if(window.File&&cardCanvas.toBlob)cardCanvas.toBlob(blob=>{
+  if(blob&&history===match)cardFile=new window.File([blob],'Astra-Cricket.png',{type:'image/png'})
+ },'image/png')
+}
+function canShareResult(){return phase==='end'&&!settings&&!paused}
+async function shareResult(){
+ if(!canShareResult()||sharing)return
+ const match=history,n=window.navigator
+ const text='I scored '+runs+'/'+outs+' in '+balls+' balls on Astra Cricket. Can you chase '+target+' in 12 balls?'
+ const payload={title:'Astra Cricket',text,url:home}
  sharing=true
  try{
-  if(window.navigator.share){
-   try{await window.navigator.share({title:'Astra Cricket',text,url:home});return}
-   catch(error){if(error.name==='AbortError')return}
+  if(cardFile&&n.share&&n.canShare){
+   const files=[cardFile]
+   try{
+    if(n.canShare({files})){
+     await n.share(n.canShare({...payload,files})?{...payload,files}:{files})
+     return
+    }
+   }catch(e){if(e.name==='AbortError')return}
   }
-  if(match!==history||!canShareWin())return
-  try{await window.navigator.clipboard.writeText(text+' '+home);if(match===history)copyUntil=performance.now()+2400}
+  if(match!==history||!canShareResult())return
+  const link=document.createElement('a')
+  link.href=cardCanvas.toDataURL('image/png')
+  link.download='Astra-Cricket.png';link.click()
+  try{await n.clipboard.writeText(text+' '+home);if(match===history)copyUntil=performance.now()+2400}
   catch{window.prompt('Copy your score and the game link',text+' '+home)}
  }finally{sharing=false}
 }
 function action(e){
  shareArmed=false
- if(e.code==='KeyS'&&!e.repeat&&canShareWin()){e.preventDefault();shareWin();return}
+ if(e.code==='KeyS'&&!e.repeat&&canShareResult()){e.preventDefault();shareResult();return}
  if(!loaded)return
  let choice,x=-1,y=-1
  if(e.type==='keydown'){
@@ -793,7 +922,8 @@ function action(e){
  }
  if(paused){resumeMatch();return}
  const active=phase!=='ready'&&phase!=='end'
- const top=active&&play&&!play.miss&&now-start-runup-play.time>cameraDelay?5:43
+ const aerial=active&&play&&!play.miss&&now-start-runup-play.time>cameraDelay
+ const top=phase==='end'||aerial?5:43
  if(x>=(active?177:202)&&x<=236&&y>=top&&y<top+35){
   if(x<206||!active)settings=true
   if(active)paused=performance.now()
@@ -802,9 +932,9 @@ function action(e){
  if(!active){
   if(phase==='end'&&!space){
    if(y<383||y>419||x<18||x>222)return
-   if(canShareWin()&&x>140){shareArmed=x>=146;return}
+   if(canShareResult()&&x>140){shareArmed=x>=146;return}
   }
-  copyUntil=0
+  strokes.length=0;cardFile=null;cardCanvas=null;copyUntil=0
   history=[];deck=[...over(false),...over(true)];runs=balls=outs=0;deliver();syncSound(true);return
  }
  if(phase==='result'&&now-stamp>240){next();return}
@@ -815,7 +945,7 @@ function action(e){
 }
 if(window.requestIdleCallback)window.requestIdleCallback(()=>{if(!audio)kitData=makeKit()})
 // Mobile share sheets require the click gesture, not the initial touch.
-canvas.onclick=()=>{if(shareArmed){shareArmed=false;shareWin()}}
+canvas.onclick=()=>{if(shareArmed){shareArmed=false;shareResult()}}
 canvas.onpointercancel=()=>{shareArmed=false}
 canvas.onpointerdown=action;onkeydown=action
 document.onvisibilitychange=()=>{if(document.hidden&&!paused&&['play','follow','result'].includes(phase))paused=performance.now();syncSound()}
@@ -1004,13 +1134,21 @@ function panel(x,y,w,h,k,r=2.5){
 }
  const live=!idle&&!end,field=live&&play&&!play.miss&&(now-start-runup-play.time)>cameraDelay
  const selected=tap>=0&&live
- const top=field?5:43
+ const top=field||end?5:43
  const score=runs+'/'+outs
  const won=runs>=target
  const done=finished()
  const overs=Math.floor(balls/6)+'.'+balls%6
  const ink='#09262cf7'
- if(live){
+ if(end){
+  box(0,0,240,432,'#06252c')
+  type('WAGON WHEEL',12,25,13,gold)
+  type('BEST '+best,192,25,9,white,'right')
+  const elapsed=now-stamp
+  const progress=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?1:clamp(elapsed/Math.max(1,strokes.length*125))
+  drawWheel(c,120,106,63,progress)
+  wheelKey(c,120,191,1.1)
+ }else if(live){
   panel(6,top,169,35,ink)
   type(score,13,top+15,15,white)
   type(overBreak()?'OVER 1':overs+' (2)',78,top+14,10,white,'center')
@@ -1032,36 +1170,33 @@ function panel(x,y,w,h,k,r=2.5){
  }
  if(end){
   if(won){
-   box(0,80,240,352,'#03182055')
    panel(8,205,224,220,gold,7)
    panel(9,206,222,218,grad(0,206,0,424,'#114944','#05272b','#061d26'),6)
-   trophy(now-stamp)
+   c.save();c.translate(42,245);c.scale(.64,.64);c.translate(-120,-193);trophy(now-stamp);c.restore()
    const title=balls<=6?'ONE-OVER CHASE':outs===0?'UNBEATEN CHASE':'CHASE COMPLETE'
-   line(28,232,63,232,.7,gold);line(177,232,212,232,.7,gold)
-   type(title,120,235,9,gold,'center')
-   type('YOU WIN',120,264,26,white,'center')
+
+   type(title,144,230,9,gold,'center')
+   type('YOU WIN',144,258,26,white,'center')
   }else{
-   panel(8,242,224,183,'#05272bfc',6)
-   type('YOU LOSE',120,272,22,'#ff9188','center')
+   panel(8,205,224,220,'#05272bfc',6)
+   type(outs===3?'ALL OUT':'INNINGS OVER',120,233,9,gold,'center');type('YOU LOSE',120,260,22,'#ff9188','center')
   }
-  type(scoreLine(),120,won?282:290,11,won?gold:white,'center')
+  type(won?scoreLine():scoreLine().split('•').pop().trim(),120,282,11,won?gold:white,'center')
   line(22,won?294:302,218,won?294:302,.6,'#ffffff40')
   type(score,120,325,won?25:20,white,'center')
   type(overs+' OV   •   TARGET '+target,120,340,8.5,gold,'center')
-  const stats=[balls,history.filter(v=>v==='4').length,history.filter(v=>v==='6').length]
+  const stats=matchStats()
   stats.forEach((v,i)=>{
    const x=53+67*i
    type(String(v),x,360,13,white,'center')
    type(['BALLS','FOURS','SIXES'][i],x,372,8,white,'center')
   })
-  panel(18,383,won?122:204,36,gold,4);type('PLAY AGAIN',won?79:120,405,13,nav,'center')
-  if(won){
-   panel(146,383,76,36,'#28746a',4)
-   if(now<copyUntil)type('COPIED',184,405,10,white,'center')
-   else{
-    for(const y of [395,407]){line(157,401,166,y,1.6,white);oval(166,y,2.2,2.2,white)}
-    oval(157,401,2.2,2.2,white);type('SHARE',194,405,11,white,'center')
-   }
+  panel(18,383,122,36,gold,4);type('PLAY AGAIN',79,405,13,nav,'center')
+  panel(146,383,76,36,'#28746a',4)
+  if(now<copyUntil)type('COPIED',184,405,10,white,'center')
+  else{
+   for(const y of [395,407]){line(157,401,166,y,1.6,white);oval(166,y,2.2,2.2,white)}
+   oval(157,401,2.2,2.2,white);type('SHARE',194,405,11,white,'center')
   }
  }else if(idle){
   panel(8,258,224,64,'#05272bf7',5)
