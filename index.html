@@ -403,7 +403,7 @@ const shots=[
 ]
 let shot=shots[3]
 const target=24, dt=.02
-let help=false,deck=[],delivery,play=null,history=[],guide=true,sound=true,audio=null,stamp=0,bounced=false
+let settings=false,help=false,deck=[],delivery,play=null,history=[],guide=true,sound=true,audio=null,stamp=0,bounced=false
 const choose=(a,b)=>a+Math.random()*(b-a)
 function over(second){
  // Shot index, delivery type, pace range, pitching distance as fraction of flight,
@@ -699,6 +699,21 @@ function next(){
  else deliver()
 }
 
+function overBreak(){return phase==='result'&&balls===6&&!finished()}
+function scoreLine(){
+ const left=12-balls,need=target-runs
+ if(need<=0)return left===0?'Won on the last ball':left+' ball'+(left===1?'':'s')+' to spare'
+ if(finished())return (outs===3?'All out':'Innings over')+'  •  '+need+' run'+(need===1?'':'s')+' short'
+ if(left===1)return 'FINAL BALL  •  '+need+' TO WIN'
+ return 'NEED '+need+' FROM '+left+' BALLS'
+}
+function resumeMatch(){
+ if(paused){
+  const shift=performance.now()-paused
+  start+=shift;stamp+=shift;paused=0
+ }
+ syncSound(true)
+}
 function action(e){
  if(!loaded)return
  let choice,x=-1,y=-1
@@ -712,16 +727,30 @@ function action(e){
   choice=shots.find(s=>x>=s.x-2&&x<s.x+s.w+2&&y>=s.y-2&&y<s.y+38)
  }
  e.preventDefault()
+ const space=e.code==='Space'
  if(help){help=false;return}
- if(paused){const shift=performance.now()-paused;start+=shift;stamp+=shift;paused=0;syncSound(true);return}
- const top=play&&!play.miss&&phase!=='end'&&now-start-runup-play.time>cameraDelay?5:43
- if(x>=78&&x<=162&&y>=top-2&&y<top+38){
-  if(y<top+19)guide=!guide
-  else if(x<119)sound=!sound
-  else if(phase!=='ready'&&phase!=='end')paused=performance.now();else help=true
-  syncSound(true);return
+ if(settings){
+  if(space||(x>=30&&x<=210&&y>=262&&y<=295)){
+   settings=false;resumeMatch()
+  }else if(x>=30&&x<=210){
+   if(y>=145&&y<178)guide=!guide
+   if(y>=183&&y<216)sound=!sound
+   if(y>=221&&y<254)help=true
+  }
+  return
  }
- if(phase==='ready'||phase==='end'){history=[];deck=[...over(false),...over(true)];runs=balls=outs=0;deliver();syncSound(true);return}
+ if(paused){resumeMatch();return}
+ const active=phase!=='ready'&&phase!=='end'
+ const top=active&&play&&!play.miss&&now-start-runup-play.time>cameraDelay?5:43
+ if(x>=(active?177:202)&&x<=236&&y>=top&&y<top+35){
+  if(x<206||!active)settings=true
+  if(active)paused=performance.now()
+  syncSound();return
+ }
+ if(!active){
+  if(phase==='end'&&!space&&!(x>=22&&x<=218&&y>=383&&y<=419))return
+  history=[];deck=[...over(false),...over(true)];runs=balls=outs=0;deliver();syncSound(true);return
+ }
  if(phase==='result'&&now-stamp>240){next();return}
  const elapsed=performance.now()-start-runup
  if(choice&&phase==='play'&&tap<0&&elapsed>=0&&elapsed<=flight+124){
@@ -750,7 +779,7 @@ function frame(time){
  if(phase==='follow'&&ms-play.time>=(play.miss?230:play.duration)){
   settle();stamp=now
  }
- if(phase==='result'&&now-stamp>1350){next();ms=now-start-runup}
+ if(phase==='result'&&now-stamp>(overBreak()?2100:1350)){next();ms=now-start-runup}
  const live=phase!=='ready'&&phase!=='end',idle=phase==='ready',end=phase==='end'
  if(!live)ms=-32
  const t=ms/(flight||1120),after=ms-flight
@@ -893,23 +922,50 @@ function panel(x,y,w,h,k,r=2.5){
  const live=!idle&&!end,field=live&&play&&!play.miss&&(now-start-runup-play.time)>cameraDelay
  const selected=tap>=0&&live
  const top=field?5:43
- panel(6,top,69,35,'#09262cf5')
- type(runs+' / '+outs,12,top+16,14)
- type('NEED '+Math.max(0,target-runs)+' OFF '+(12-balls),12,top+28,7.5,gold)
- panel(165,top,69,35,'#09262cf5')
- type(live?delivery.name:'2 OVERS',199,top+14,9,white,'center')
- if(!live)type('3 WICKETS',199,top+27,8,gold,'center')
- if(live){sponsor(2,180.5,top+24,25,9);type(delivery.speed+' km/h',213,top+27,7.7,gold,'center')}
- panel(80,top,80,18,'#09262cf5')
- type(guide?'GUIDE ON':'GUIDE OFF',120,top+12,8.2,guide?gold:white,'center')
- panel(80,top+20,38,15,'#09262cf5');panel(120,top+20,40,15,'#09262cf5')
- type(sound?'SFX ON':'MUTED',99,top+30.5,6.9,white,'center')
- type(paused?'RESUME':live?'PAUSE':'HELP',140,top+30.5,6.9,white,'center')
- if(idle||end){
-  panel(10,261,220,59,'#05272bf5',6)
-  type(idle?'CHASE 24':runs>=target?'TARGET REACHED':outs===3?'ALL OUT':'INNINGS OVER',120,281,16,gold,'center')
-  type(idle?'12 balls  /  3 wickets':runs+' runs from '+balls+' balls',120,296,10,white,'center')
-  type(idle?(guide?'Tap the marked shot on TAP NOW':'Cut short balls. Drive full balls.'):history.join('   '),120,310,9,white,'center')
+ const score=runs+'/'+outs
+ const won=runs>=target
+ const done=finished()
+ const overs=Math.floor(balls/6)+'.'+balls%6
+ const ink='#09262cf7'
+ if(live){
+  panel(6,top,169,35,ink)
+  type(score,13,top+15,15,white)
+  type(overBreak()?'OVER 1':overs+' (2)',78,top+14,10,white,'center')
+  type('TARGET '+target,168,top+14,9,gold,'right')
+  line(12,top+18,169,top+18,.5,'#ffffff40')
+  type(done?(won?'YOU WIN':'YOU LOSE'):scoreLine(),90,top+30,10.5,gold,'center')
+ }else{
+  panel(6,top,193,35,ink)
+  type('ASTRA CRICKET',15,top+21,12,gold)
+  type('BEST '+best,189,top+21,9,white,'right')
+ }
+ panel(live?178:202,top,live?27:32,35,ink)
+ c.save();c.translate(live?191.5:218,top+17.5)
+ for(let i=0;i<8;i++){c.rotate(Math.PI/4);box(-1.3,-7.5,2.6,3.1,white)}
+ oval(0,0,6,6,white);oval(0,0,2.8,2.8,nav);c.restore()
+ if(live){
+  panel(207,top,27,35,ink)
+  box(216,top+11.5,3,12,white);box(222,top+11.5,3,12,white)
+ }
+ if(end){
+  panel(8,242,224,183,'#05272bfc',6)
+  type(won?'YOU WIN':'YOU LOSE',120,272,22,won?gold:'#ff9188','center')
+  type(scoreLine(),120,290,11,white,'center')
+  line(22,302,218,302,.6,'#ffffff40')
+  type(score,120,327,20,white,'center')
+  type(overs+' OV   •   TARGET '+target,120,341,8.5,gold,'center')
+  const stats=[balls,history.filter(v=>v==='4').length,history.filter(v=>v==='6').length]
+  stats.forEach((v,i)=>{
+   const x=53+67*i
+   type(String(v),x,360,13,white,'center')
+   type(['BALLS','FOURS','SIXES'][i],x,372,8,white,'center')
+  })
+  panel(22,383,196,36,gold,4);type('PLAY AGAIN',120,405,13,nav,'center')
+ }else if(idle){
+  panel(8,258,224,64,'#05272bf7',5)
+  type('CHASE '+target+' RUNS',120,281,17,gold,'center')
+  type('12 BALLS   •   3 WICKETS',120,298,10,white,'center')
+  type(guide?'Tap the marked shot on TAP NOW':'Cut short balls. Drive full balls.',120,313,8.5,white,'center')
  }else{
   if(phase==='result'&&points>=4){
     c.save();if(play.path[play.path.length-1].y>45)c.translate(0,-173)
@@ -918,48 +974,65 @@ function panel(x,y,w,h,k,r=2.5){
     type(points===6?'SIX!':'FOUR!',141,264,15,'#fff6de','center')
     c.restore()
   }
-  panel(6,294,228,27,'#06282efa')
-  type(phase==='result'?play.label:phase==='follow'?(play.miss?'MISSED':shot.name):guide?shots[delivery.best].name:'WATCH THE BALL',13,306,9.5,gold)
-  type(phase==='result'?play.reason+(play.miss?'':'  •  '+play.metres+' m'):phase==='follow'?(play.miss?'':Math.round(play.velocity*3.6)+' km/h off bat'):delivery.best>=3?'Short ball':'Full ball',13,316,7.5,white)
+  panel(6,290,228,35,'#06282efa')
+  type(phase==='result'?play.label:phase==='follow'?(play.miss?'MISSED':shot.name):guide?shots[delivery.best].name:'WATCH THE BALL',12,302,9.3,gold)
+  type(delivery.name,119,302,8,white,'center')
+  sponsor(2,166,299,28,10)
+  type(delivery.speed+' km/h',227,302,8.2,white,'right')
+  type('THIS OVER',12,319,8.5,white)
   for(let i=0;i<6;i++){
    const n=history[(balls>6||balls===6&&phase!=='result'?6:0)+i]
-   oval(117+i*20.6,307,8.1,8.1,n==='W'?'#b03139':+n>=4?gold:'#2c5253')
-   type(n||'·',117+i*20.6,310.5,9,+n>=4?nav:white,'center')
+   oval(91+i*25,316,7.6,7.6,n==='W'?'#b03139':+n>=4?gold:'#2c5253')
+   type(n||'·',91+i*25,319.2,9,+n>=4?nav:white,'center')
   }
  }
- if(help){
-  panel(7,88,226,198,'#05272bfa',6)
-  type('HOW TO BAT',120,111,13,gold,'center')
-  const tips=['Chase 24 runs in 12 balls. You have 3 wickets.','Left is off side. Right is leg side.','Short ball? Cut. Full ball? Drive.','Play straight when the ball targets the stumps.','The pitch marker shows the bounce point.','Guide highlights a suitable shot.','Beat the field for four or clear the rope for six.']
-  tips.forEach((text,i)=>type(text,120,133+i*18,9,white,'center',600))
-  type('TAP TO CLOSE',120,270,10,gold,'center')
- }
- if(paused){
-  panel(22,154,196,56,'#06282efa',6);type('PAUSED',120,178,16,gold,'center');type('Tap to resume',120,196,10,white,'center')
- }
- const message=paused?'RESUME':idle?'TAP TO START':end?'PLAY AGAIN':phase==='result'?(finished()?'FINISH  ›':'NEXT  ›'):phase==='follow'?(play.miss?'':play.reason.toUpperCase()):selected?'SWING':hot?'TAP NOW!':t<0?'Get ready…':'Watch the ball'
- panel(0,326,240,106,'#05272b',0)
- type('BEST '+best,9,341,8,gold)
- type(message,120,341,10.5,hot||idle||end?gold:white,'center')
- type(balls+'/12 BALLS',231,341,7.8,white,'right')
+ if(!end){
+  const message=paused?'RESUME':idle?'TAP TO START':phase==='result'?(finished()?'RESULT  ›':overBreak()?'OVER COMPLETE':'NEXT  ›'):phase==='follow'?(play.miss?'':play.reason.toUpperCase()):selected?'SWING':hot?'TAP NOW!':t<0?'Get ready…':'Watch the ball'
+  panel(0,326,240,106,'#05272b',0)
+  if(live)type(phase==='result'&&!play.miss?play.metres+' m':'BEST '+best,9,341,8,gold)
+  type(message,120,341,10.5,hot||idle?gold:white,'center')
+  if(live)type(phase==='result'?play.reason:delivery.best>=3?'Short ball':'Full ball',231,341,7.8,white,'right')
 
-for(const s of shots){
- const active=selected&&s===shot
- const fill=active?'#fffdf1':s.cut?'#245753':'#ffda60'
- const color=active||!s.cut?'#07292e':white
- panel(s.x,s.y+2,s.w,35,active?gold:s.cut?'#0e393b':'#bb872a',4)
- panel(s.x,s.y,s.w,35,fill,4)
- const hint=guide&&phase==='play'&&!selected&&s===shots[delivery.best]
- if(hint){
-  c.lineWidth=2;c.strokeStyle=hot?'#ffffff':'#58ffda'
-  c.beginPath();c.roundRect(s.x,s.y,s.w,35,4);c.stroke()
-  oval(s.x+8,s.y+8,4,4,'#05272b');oval(s.x+8,s.y+8,2.6,2.6,'#58ffda')
+ for(const s of shots){
+  const active=selected&&s===shot
+  const fill=active?'#fffdf1':s.cut?'#245753':'#ffda60'
+  const color=active||!s.cut?'#07292e':white
+  panel(s.x,s.y+2,s.w,35,active?gold:s.cut?'#0e393b':'#bb872a',4)
+  panel(s.x,s.y,s.w,35,fill,4)
+  const hint=guide&&phase==='play'&&!selected&&s===shots[delivery.best]
+  if(hint){
+   c.lineWidth=2;c.strokeStyle=hot?'#ffffff':'#58ffda'
+   c.beginPath();c.roundRect(s.x,s.y,s.w,35,4);c.stroke()
+   oval(s.x+8,s.y+8,4,4,'#05272b');oval(s.x+8,s.y+8,2.6,2.6,'#58ffda')
+  }
+  const cx=s.x+s.w/2
+  c.save();c.translate(cx,s.y+9.5);c.rotate(Math.atan2(s.dy,s.dx))
+  line(-5,0,5,0,1.6,color);line(1,-4,5,0,1.6,color);line(1,4,5,0,1.6,color);c.restore()
+  type(s.name,cx,s.y+28,10,color,'center',900)
  }
- const cx=s.x+s.w/2
- c.save();c.translate(cx,s.y+9.5);c.rotate(Math.atan2(s.dy,s.dx))
- line(-5,0,5,0,1.6,color);line(1,-4,5,0,1.6,color);line(1,4,5,0,1.6,color);c.restore()
- type(s.name,cx,s.y+28,10,color,'center',900)
-}
+ }
+ if(settings||paused){
+  box(0,0,240,432,'#03162499')
+  if(settings){
+   panel(20,106,200,200,'#05272b',6)
+   type(help?'HOW TO BAT':'SETTINGS',120,132,14,gold,'center')
+   if(help){
+    const tips=['Chase 24 in 12 balls. You have 3 wickets.','Off side is left. Leg side is right.','Cut short balls. Drive full balls.','Play straight at the stumps.','The pitch marker shows the bounce.','Tap a shot as the ball reaches you.']
+    tips.forEach((v,i)=>type(v,120,155+i*17,8.3,white,'center'))
+   }else{
+    ;['Shot guide','Sound effects','How to bat'].forEach((v,i)=>{
+     const y=145+38*i
+     panel(30,y,180,33,'#245753',4)
+     type(v,41,y+21,10.5)
+     type(i===2?'›':(i? sound:guide)?'ON':'OFF',198,y+21,i===2?16:10,gold,'right')
+    })
+   }
+   panel(30,262,180,33,gold,4)
+   type(help?'BACK':live?'RESUME':'DONE',120,283,11,nav,'center')
+  }else{
+   panel(22,154,196,56,'#06282efa',6);type('PAUSED',120,178,16,gold,'center');type('Tap to resume',120,196,10,white,'center')
+  }
+ }
 }
 c.drawImage(bg,0,0,240,432);panelLoading()
 function panelLoading(){c.fillStyle='white';c.font='bold 12px Arial';c.textAlign='center';c.fillText('Loading players…',120,380)}
