@@ -282,7 +282,7 @@ const spritesReady=Promise.all(Object.entries(assets).map(async ([name,src])=>{
  ctx.globalCompositeOperation='source-in'
  ctx.fillStyle='#131d2b';ctx.fillRect(0,0,mask.width,mask.height)
  shadows[name]=mask
-})).then(()=>{loaded=true;requestAnimationFrame(frame)}).catch(()=>{
+})).then(()=>{loaded=true;requestAnimationFrame(frame);Analytics.notify("init")}).catch(()=>{
  c.fillStyle='white';c.font='12px Arial';c.fillText('Please reload to load players',20,200)
 })
 function sprite(id,i,x,y,s){
@@ -404,6 +404,147 @@ const shots=[
 let shot=shots[3]
 const target=24, dt=.02
 let settings=false,help=false,deck=[],delivery,play=null,history=[],guide=true,sound=true,audio=null,stamp=0,bounced=false
+// GA4 v1. Only fixed game fields reach the existing Google tag.
+const Analytics=(()=>{
+ const destination='G-7M8XD34G1W'
+ const shotNames=['off_drive','straight_drive','leg_drive','off_cut','leg_cut']
+ const labels=['single','two','three','four','six','bowled','caught','dot_ball',
+  'early','late','wrong_shot','left_alone','perfect','good','edge',
+  'short_off','short_leg','outswing','inswing','yorker','seam','slower_ball']
+ const canonical=v=>{
+  const k=String(v).toLowerCase().replace(/[^a-z0-9]+/g,'_')
+  return labels.includes(k)?k:'unknown'
+ }
+ const events=new Set(['game_loaded','game_start','ball_result','wicket_lost','boundary_scored',
+  'game_complete','game_win','game_loss','game_replay','game_abandon_signal','settings_change',
+  'share_menu_open','share_option_select','share','sponsor_impression'])
+ let seq=0,match=null,pending=[],scheduled=false,inView=false,observer,timer,exposureId=0,booted=false
+ const deliveryNo=()=>phase==='result'?balls:balls+1
+ const allowed=()=>typeof window.gtag==='function'&&window['ga-disable-'+destination]!==true&&window.astraAnalyticsEnabled!==false
+ const safe=fn=>(...args)=>{try{return fn(...args)}catch{}}
+ const flush=safe(()=>{
+  scheduled=false
+  if(!allowed()){pending=[];return}
+  // A delayed task must never compete with the timing window.
+  if(!document.hidden&&!paused&&(phase==='follow'||(phase==='play'&&performance.now()-start>=runup-300)))return
+  const batch=pending;pending=[]
+  for(const params of batch){
+   try{window.gtag('event',params.name,params.data)}catch{}
+  }
+ })
+ function schedule(){
+  if(!scheduled&&pending.length){scheduled=true;window.setTimeout(flush,0)}
+ }
+ function track(name,fields={},key,context=match){
+  if(!events.has(name)||!allowed()||pending.length>=96)return
+  if(context&&key){
+   if(context.seen.has(key))return
+   context.seen.add(key)
+  }
+  const data={send_to:destination,schema_version:1,game_version:'1.1.0',
+   page_location:'https://play.astracricket.com/',...(context?{match_id:context.id,match_number:context.number}:{}),...fields}
+  for(const value of Object.values(data)){
+   if(typeof value==='number'? !Number.isFinite(value):typeof value!=='string'||value.length>100)return
+  }
+  pending.push({name,data});schedule()
+ }
+ function score(){return {score:runs,wickets:outs,balls_played:balls,balls_remaining:12-balls,runs_required:Math.max(0,target-runs)}}
+ function active(){return match&&!document.hidden&&inView&&!paused&&!settings&&['play','follow','result'].includes(phase)}
+ // Conservative exposure windows. No polling, and no credit for time under a menu.
+ function exposure(){
+  const id=++exposureId
+  window.clearTimeout(timer)
+  if(!active()||phase==='follow')return
+  const current=match,ball=deliveryNo(),resultView=phase==='result'
+  const placements=resultView?[]:[['tapal','pitch_boards'],['hemani','pitch_boards'],
+   ['taza','pitch_grass'],['cola_one','pitch_grass'],['hemani','speed_display']]
+  if(resultView){
+   if(!play.miss)placements.push(['tapal','aerial_boards'],['hemani','aerial_boards'],['taza','aerial_grass'],['cola_one','aerial_grass'])
+   if(play.out)placements.push(['tapal','wicket_popup'])
+   else if(points===4)placements.push(['taza','four_popup'])
+   else if(points===6)placements.push(['cola_one','six_popup'])
+  }
+  const eligible=()=>id===exposureId&&active()&&current===match&&ball===deliveryNo()&&(resultView?phase==='result':phase==='play')
+  // Start the clock only after the next paint opportunity.
+  window.requestAnimationFrame(safe(()=>{
+   if(!eligible())return
+   timer=window.setTimeout(safe(()=>{
+    if(!eligible())return
+    for(const [brand,placement] of placements){
+     const perBall=placement.endsWith('_popup')||placement==='speed_display'
+     track('sponsor_impression',{brand,placement,ball_number:ball,minimum_visible_ms:1000},
+      brand+':'+placement+(perBall?':'+ball:''))
+    }
+   }),1000)
+  }))
+ }
+ function init(){
+  if(booted)return
+  booted=true
+  track('game_loaded',{load_time_ms:Math.round(performance.now())})
+  if(window.IntersectionObserver){
+   observer=new window.IntersectionObserver(safe(entries=>{
+    for(const entry of entries){
+     const visible=entry.isIntersecting&&entry.intersectionRatio>=.99
+     if(visible!==inView){inView=visible;exposure()}
+    }
+   }),{threshold:[.99]})
+   observer.observe(canvas)
+  }
+ }
+ function startMatch(){
+  const prev=match
+  const id=window.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+(seq+1)
+  match={number:++seq,id,seen:new Set(),started:performance.now(),pausedMs:0,pausedAt:null,done:false}
+  if(prev?.done)track('game_replay',{previous_result:prev.result,previous_score:prev.score},'replay')
+  track('game_start',{target_runs:target,guide_enabled:+guide,sound_enabled:+sound},'start')
+ }
+ function result(){
+  if(!match||match.done||match.seen.has('ball:'+balls))return
+  const info={ball_number:balls,shot_type:tap<0?'none':shotNames[shots.indexOf(shot)],
+   recommended_shot:shotNames[delivery.best],delivery_type:canonical(delivery.name),speed_kmh:delivery.speed,
+   timing_quality:canonical(play.reason),outcome:canonical(play.label),runs:points,guide_enabled:+guide,
+   ...(tap<0?{}:{timing_ms:Math.round((tap-1)*flight)}),...(Number.isFinite(play.metres)?{distance_m:play.metres}:{})}
+  track('ball_result',{...score(),...info},'ball:'+balls)
+  if(play.out)track('wicket_lost',{...info,score:runs,wickets:outs,dismissal_type:info.outcome},'wicket:'+balls)
+  if(points>=4)track('boundary_scored',{...info,boundary_type:info.outcome},'boundary:'+balls)
+  if(finished()){
+   const won=runs>=target
+   match.done=true;match.score=runs;match.result=won?'win':'loss'
+   const summary={...score(),result:match.result,
+    duration_sec:Math.max(0,Math.round((performance.now()-match.started-match.pausedMs)/1000)),
+    fours:history.filter(x=>x==='4').length,sixes:history.filter(x=>x==='6').length,
+    ...(won?{}:{loss_reason:outs===3?'all_out':'balls_exhausted',runs_short:target-runs})}
+   track('game_complete',summary,'complete')
+   track(won?'game_win':'game_loss',summary,'outcome')
+  }
+  exposure()
+ }
+ function pause(){
+  if(match&&!match.done&&match.pausedAt===null)match.pausedAt=performance.now()
+  exposure()
+ }
+ function resume(){
+  if(match&&match.pausedAt!==null){match.pausedMs+=performance.now()-match.pausedAt;match.pausedAt=null}
+  exposure();schedule()
+ }
+ function hide(){
+  if(match&&!match.done)track('game_abandon_signal',{...score(),match_phase:phase},'hide:'+balls)
+  pause();flush()
+ }
+ const handlers={init,startMatch,result,pause,resume,hide,
+  delivery(){exposure();schedule()},
+  end(){window.clearTimeout(timer);schedule()},
+  setting:(setting_name,v)=>track('settings_change',{setting_name,setting_value:v?'on':'off'}),
+  menu:()=>track('share_menu_open',{score:runs,result:match?.result}),
+  option:share_mode=>track('share_option_select',{share_mode,result:match?.result}),
+  shared:(context,mode,withLink)=>track('share',{method:'native',content_type:'wagon_wheel',share_mode:mode,link_included:+withLink,result:context.result},null,context)}
+ return {notify:safe((event,...args)=>{
+  if(!allowed()){pending=[];return}
+  handlers[event](...args)
+ }),context:()=>match}
+})()
+
 const choose=(a,b)=>a+Math.random()*(b-a)
 function over(second){
  // Shot index, delivery type, pace range, pitching distance as fraction of flight,
@@ -426,7 +567,7 @@ function over(second){
 }
 function deliver(){
  delivery=deck[balls];start=performance.now();flight=96000/delivery.speed
- tap=-10;phase='play';result='';points=0;play=null;bounced=false;stepIndex=0
+ tap=-10;phase='play';result='';points=0;play=null;bounced=false;stepIndex=0;Analytics.notify("delivery")
 }
 // Short mono samples generated once on the device. The sound RNG is independent
 // of delivery selection. Times are in seconds except the animation cue sheet.
@@ -714,7 +855,7 @@ function settle(){
   strokes.push({x:last.x,y:last.y,runs:play.points})
  }
  points=play.points;balls++;runs+=points;if(play.out)outs++
- history.push(play.out?'W':String(points));phase='result';result=play.label
+ history.push(play.out?'W':String(points));phase='result';result=play.label;Analytics.notify('result')
  // Let the ball or stumps speak first. Keep routine singles quiet.
  if(play.out)cue('wicket')
  else if(points===6)cue('six',1,1,.045)
@@ -728,7 +869,7 @@ function next(){
   if(phase==='end')return
   phase='end';stamp=now;syncSound()
   if(runs>=target)victorySound()
-  prepareCard()
+  prepareCard();Analytics.notify("end")
  }
  else deliver()
 }
@@ -744,7 +885,7 @@ function scoreLine(){
 function resumeMatch(){
  if(paused){
   const shift=performance.now()-paused
-  start+=shift;stamp+=shift;paused=0
+  start+=shift;stamp+=shift;paused=0;Analytics.notify("resume")
  }
  syncSound(true)
 }
@@ -873,8 +1014,11 @@ const shareChoices=[
  ['message','Photo + link','WhatsApp, Messages'],
  ['save','Save image','Download the wagon wheel']
 ]
+function openShareMenu(){shareMenu=true;Analytics.notify('menu')}
 async function shareResult(mode){
  if(!canShareResult()||sharing)return
+ const shareContext=Analytics.context()
+ Analytics.notify('option',mode)
  const match=history,n=window.navigator
  const text='I scored '+runs+'/'+outs+' in '+balls+' balls on Astra Cricket. Can you chase '+target+' in 12 balls?'
  const payload={title:'Astra Cricket',text,url:home}
@@ -886,6 +1030,7 @@ async function shareResult(mode){
     if(n.canShare({files})){
      const withLink=mode==='message'&&n.canShare({...payload,files})
      await n.share(withLink?{...payload,files}:{files})
+     Analytics.notify('shared',shareContext,mode,withLink)
      if(match===history)shareMenu=false
      return
     }
@@ -919,7 +1064,7 @@ function action(e){
   if(x>=26&&x<=214&&offset>=0&&offset%47<42)shareArmed=shareChoices[Math.floor(offset/47)]?.[0]
   return
  }
- if(e.code==='KeyS'&&!e.repeat&&canShareResult()){e.preventDefault();shareMenu=true;return}
+ if(e.code==='KeyS'&&!e.repeat&&canShareResult()){e.preventDefault();openShareMenu();return}
  if(!loaded)return
  let choice,x=-1,y=-1
  if(e.type==='keydown'){
@@ -938,8 +1083,8 @@ function action(e){
   if(space||(x>=30&&x<=210&&y>=262&&y<=295)){
    settings=false;resumeMatch()
   }else if(x>=30&&x<=210){
-   if(y>=145&&y<178)guide=!guide
-   if(y>=183&&y<216)sound=!sound
+   if(y>=145&&y<178){guide=!guide;Analytics.notify('setting','guide',guide)}
+   if(y>=183&&y<216){sound=!sound;Analytics.notify('setting','sound',sound)}
    if(y>=221&&y<254)help=true
   }
   return
@@ -950,7 +1095,7 @@ function action(e){
  const top=phase==='end'||aerial?5:43
  if(x>=(active?177:202)&&x<=236&&y>=top&&y<top+35){
   if(x<206||!active)settings=true
-  if(active)paused=performance.now()
+  if(active){paused=performance.now();Analytics.notify("pause")}
   syncSound();return
  }
  if(!active){
@@ -959,7 +1104,7 @@ function action(e){
    if(canShareResult()&&x>140){shareArmed=x>=146?'open':null;return}
   }
   strokes.length=0;cardFile=null;cardCanvas=null;copyUntil=0
-  history=[];deck=[...over(false),...over(true)];runs=balls=outs=0;deliver();syncSound(true);return
+  history=[];deck=[...over(false),...over(true)];runs=balls=outs=0;Analytics.notify("startMatch");deliver();syncSound(true);return
  }
  if(phase==='result'&&now-stamp>240){next();return}
  const elapsed=performance.now()-start-runup
@@ -973,12 +1118,19 @@ canvas.onclick=()=>{
  const mode=shareArmed
  shareArmed=null
  if(!mode||!canShareResult())return
- if(mode==='open')shareMenu=true
+ if(mode==='open')openShareMenu()
  else if(shareMenu)shareResult(mode)
 }
 canvas.onpointercancel=()=>{shareArmed=null}
 canvas.onpointerdown=action;onkeydown=action
-document.onvisibilitychange=()=>{if(document.hidden&&!paused&&['play','follow','result'].includes(phase))paused=performance.now();syncSound()}
+document.onvisibilitychange=()=>{
+ if(document.hidden){
+  if(!paused&&['play','follow','result'].includes(phase))paused=performance.now()
+  Analytics.notify('hide')
+ }
+ syncSound()
+}
+window.addEventListener?.('pagehide',()=>Analytics.notify('hide'))
 // Project the existing flight onto the new stance. Leave the release,
 // wicket, timing windows and shot evaluation in simulation coordinates.
 function pitchView(p){
