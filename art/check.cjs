@@ -72,6 +72,26 @@ assert.equal(lofted.points,6)
 assert.equal(lofted.hops,0)
 assert.equal(straightResult('Seam',.794,0).points,4)
 assert.equal(straightResult('Yorker',.916,-15).points,4)
+// Same delivery, different timing. The ball has to clear the rope on the full.
+for(const d of [
+ {name:'Outswing',best:0,speed:139,x:103,b:.815,swing:-10,seam:-2},
+ {name:'Inswing',best:2,speed:143,x:135,b:.824,swing:10,seam:2},
+ {name:'Slower ball',best:0,speed:110,x:103,b:.84,swing:6,seam:-3}
+]){
+ delivery=d;shot=shots[d.best];flight=96000/d.speed
+ for(const delta of [-15,0,15]){
+  tap=1+delta/flight
+  const hit=judge(),result=fieldFlight(hit,incoming(hit.time))
+  if(delta<0&&d.name!=='Slower ball'){
+   assert.equal(hit.loft,23)
+   assert.equal(result.points,6)
+   assert.equal(result.hops,0)
+  }else{
+   assert(hit.loft<20)
+   assert.equal(result.points,delta<0||d.best===2?4:1)
+  }
+ }
+}
 // Straddle the rope with two otherwise identical shots that land
 // within the same time step. The first bounces just inside the field.
 const boundary=v=>fieldFlight({velocity:v,loft:21,angle:Math.PI/2},{z:.8})
