@@ -58,6 +58,20 @@ for(let n=0;n<6;n++){
   }
  }
 }
+// A straight six must clear the rope through flight, only on a clean early hit.
+shot=shots[1]
+function straightResult(name,b,delta){
+ delivery={name,b,speed:141,x:120,seam:0,swing:0,best:1}
+ flight=96000/delivery.speed
+ tap=1+delta/flight
+ const hit=judge()
+ return fieldFlight(hit,incoming(hit.time))
+}
+const lofted=straightResult('Seam',.794,-15)
+assert.equal(lofted.points,6)
+assert.equal(lofted.hops,0)
+assert.equal(straightResult('Seam',.794,0).points,4)
+assert.equal(straightResult('Yorker',.916,-15).points,4)
 // Straddle the rope with two otherwise identical shots that land
 // within the same time step. The first bounces just inside the field.
 const boundary=v=>fieldFlight({velocity:v,loft:21,angle:Math.PI/2},{z:.8})

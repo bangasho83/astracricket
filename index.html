@@ -759,8 +759,13 @@ function judge(){
    Math.atan2(shot.dx,shot.dy)-error*.0039+delivery.seam*.004+across*.085
  // Ball height, timing and how squarely the face meets it determine launch.
  const lift=smooth(.77,.995,quality)
- const loft=edge?15+quality*12:shot.cut?5+quality*4+15*lift-3*height:
+ let loft=edge?15+quality*12:shot.cut?5+quality*4+15*lift-3*height:
    2+quality*4+17*lift*smooth(10,-27,error)-3*height
+ // A clean straight drive can get under the seam ball just before ideal contact.
+ if(shot===shots[1]&&delivery.name==='Seam'&&!edge&&error>-30&&error<0){
+  const windowWeight=1-smooth(5,15,Math.abs(error+15))
+  loft=Math.max(loft,31*smooth(.80,.94,quality)*windowWeight)
+ }
  const velocity=(edge?9+quality*9:6+quality*28)*(1+(delivery.speed-130)*.0022)
  const reason=edge?'Edge':Math.abs(error)<32?'Perfect':Math.abs(error)<72?'Good':timing
  return {time,edge,angle,velocity,loft,reason,power:quality,miss:false}
